@@ -1,0 +1,143 @@
+name: CI/CD Pipeline - Counter App
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  JAVA_VERSION: '17'
+
+jobs:
+
+  # ============================================
+  # CONTINUOUS INTEGRATION
+  # Penanggung jawab: Anggota 1
+  # Tugas: compile kode dan package menjadi JAR
+  # ============================================
+  build:
+    name: "CI - Build with Maven"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Compile source code
+        run: mvn -B compile
+
+      - name: Package JAR (skip test, test dilakukan di job terpisah)
+        run: mvn -B package -DskipTests
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-jar
+          path: target/*.jar
+          retention-days: 1
+
+  # ============================================
+  # CONTINUOUS TESTING
+  # Penanggung jawab: Anggota 1
+  # Tugas: menjalankan unit test dan cek coverage
+  # ============================================
+  test:
+    name: "CT - Unit Test & Coverage"
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run unit tests dengan JaCoCo coverage
+        run: mvn -B test
+
+      - name: Upload JaCoCo coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jacoco-coverage-report
+          path: target/site/jacoco/
+          retention-days: 7
+
+  # ============================================
+  # CONTINUOUS INSPECTION
+  # Penanggung jawab: Anggota 2
+  # Tugas: analisis kualitas kode (Checkstyle + PMD)
+  # ============================================
+  inspect:
+    name: "Inspection - Checkstyle & PMD"
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run Checkstyle (code style analysis)
+        run: mvn -B checkstyle:check
+
+      - name: Run PMD (bug pattern & code quality)
+        run: mvn -B pmd:check pmd:cpd-check
+
+      - name: Upload inspection reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inspection-reports
+          path: |
+            target/checkstyle-result.xml
+            target/pmd.xml
+          retention-days: 7
+
+  # ============================================
+  # CONTINUOUS DEPLOYMENT / DELIVERY
+  # Penanggung jawab: Anggota 3
+  # Tugas: build Docker image dan push ke Docker Hub
+  # Hanya berjalan saat push ke main/master (bukan PR)
+  # ============================================
+  deploy:
+    name: "CD - Build & Push Docker Image"
+    runs-on: ubuntu-latest
+    needs: [test, inspect]
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.event_name == 'push'
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Login ke Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build dan Push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/counter-app:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/counter-app:${{ github.sha }}

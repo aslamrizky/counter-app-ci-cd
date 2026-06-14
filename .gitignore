@@ -1,0 +1,29 @@
+# Maven build output
+target/
+
+# Compiled class files
+*.class
+
+# JAR files
+*.jar
+
+# Eclipse/NetBeans settings
+.settings/
+.classpath
+.project
+nbactions.xml
+nb-configuration.xml
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Bin directory (Eclipse output)
+bin/
+
+# Local Maven settings
+~/.m2/
+
+# OS
+.DS_Store
+Thumbs.db
